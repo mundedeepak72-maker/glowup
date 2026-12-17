@@ -1,4 +1,4 @@
-name: Build Glow Up APK v2
+name: Build Glow Up APK v3
 
 on:
   push:
@@ -25,9 +25,9 @@ jobs:
 
       - name: Generate Android project
         run: |
-          bash gen1.sh
-          bash gen2.sh
-          bash gen3.sh
+          bash .github/workflows/gen1.sh
+          bash .github/workflows/gen2.sh
+          bash .github/workflows/gen3.sh
 
       - name: Build APK
         run: gradle assembleDebug --no-daemon
@@ -37,4 +37,4 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: Glow Up build ${{ github.run_number }}
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: app/build/outputs/apk/debug/app-d
