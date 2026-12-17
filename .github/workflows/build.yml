@@ -1,0 +1,225 @@
+name: Build Glow Up APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Android project
+        run: |
+          set -e
+          P=com/glowup/app
+          mkdir -p app/src/main/java/$P
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "GlowUp"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          kotlin.code.style=official
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.glowup.app"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.glowup.app"
+                  minSdk = 24
+                  targetSdk = 33
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+                  tools:ignore="ProtectedPermissions" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+              <application
+                  android:label="Glow Up"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:allowBackup="false"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name=".BlockActivity"
+                      android:exported="false"
+                      android:launchMode="singleTask"
+                      android:excludeFromRecents="true" />
+
+                  <service
+                      android:name=".FocusService"
+                      android:exported="false" />
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/$P/MainActivity.kt <<'EOF'
+          package com.glowup.app
+
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.app.AppOpsManager
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Color
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.ViewGroup
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.Toast
+
+          object Config {
+              const val URL = "https://glowupnow.base44.app"
+              // Apps blocked during focus mode. Add more package names here.
+              val BLOCKED = setOf(
+                  "com.google.android.youtube",
+                  "com.instagram.android",
+                  "com.zhiliaoapp.musically",
+                  "com.facebook.katana",
+                  "com.snapchat.android",
+                  "com.twitter.android"
+              )
+          }
+
+          class MainActivity : Activity() {
+              private lateinit var web: WebView
+              private lateinit var focusBtn: Button
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+                  }
+                  val root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.setBackgroundColor(Color.BLACK)
+
+                  web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.webViewClient = WebViewClient()
+                  web.webChromeClient = WebChromeClient()
+                  web.loadUrl(Config.URL)
+                  root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  focusBtn = Button(this)
+                  focusBtn.setOnClickListener { onFocusClick() }
+                  root.addView(
+                      focusBtn,
+                      LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT
+                      )
+                  )
+                  setContentView(root)
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  updateButton()
+              }
+
+              override fun onBackPressed() {
+                  if (web.canGoBack()) web.goBack() else super.onBackPressed()
+              }
+
+              private fun prefs() = getSharedPreferences("glow", Context.MODE_PRIVATE)
+
+              private fun active(): Boolean = prefs().getLong("end", 0L) > System.currentTimeMillis()
+
+              private fun updateButton() {
+                  focusBtn.text = if (active()) "Stop focus mode" else "Start focus mode"
+              }
+
+              private fun hasUsageAccess(): Boolean {
+                  val ops = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+                  val mode = ops.checkOpNoThrow(
+                      AppOpsManager.OPSTR_GET_USAGE_STATS,
+                      android.os.Process.myUid(),
+                      packageName
+                  )
+                  return mode == AppOpsManager.MODE_ALLOWED
+              }
+
+              private fun onFocusClick() {
+                  if (active
