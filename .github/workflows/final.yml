@@ -1,0 +1,55 @@
+name: Glow Up APK final
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Android project
+        run: |
+          bash .github/workflows/gen1.sh
+          bash .github/workflows/gen2.sh
+          bash .github/workflows/gen3.sh
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Find the APK
+        run: |
+          find . -name "*.apk" -type f
+          mkdir -p out
+          cp "$(find . -path ./out -prune -o -name '*.apk' -type f -print | head -n 1)" out/Glow-Up.apk
+          ls -l out
+
+      - name: Attach APK to this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Glow-Up-APK
+          path: out/Glow-Up.apk
+          if-no-files-found: error
+
+      - name: Publish APK as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Glow Up APK ${{ github.run_number }}
+          files: out/Glow-Up.apk
+          fail_on_unmatched_files: true
